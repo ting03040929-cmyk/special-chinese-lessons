@@ -1,0 +1,1438 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>__PAGE_TITLE__</title>
+<style>
+  :root {
+    --gold: #ffd56b;
+    --gold-bright: #fff3b0;
+    --amber: #f59e0b;
+    --warm-red: #d94635;
+    --warm-orange: #eb9828;
+    --border-gold: rgba(255, 220, 130, 0.28);
+  }
+
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body {
+    width: 100%; height: 100%;
+    overflow: hidden;
+    font-family: "Microsoft JhengHei", "PingFang TC", "Noto Sans TC", sans-serif;
+    background: radial-gradient(circle at 50% 35%, #1d2640 0%, #0b0e19 62%, #060810 100%);
+    color: #f8fafc;
+    user-select: none;
+    -webkit-user-select: none;
+  }
+
+  .app-shell {
+    width: 100vw; height: 100vh;
+    display: flex; flex-direction: column;
+    align-items: center; justify-content: center;
+    gap: 10px; padding: 10px 14px;
+  }
+
+  .theater {
+    position: relative;
+    width: min(97vw, calc(90vh * 16 / 9));
+    aspect-ratio: 16 / 9;
+    border-radius: 18px;
+    overflow: hidden;
+    background: radial-gradient(circle at 50% 45%, #192238 0%, #090d18 85%);
+    border: 1.5px solid rgba(255, 220, 130, 0.24);
+    box-shadow:
+      0 24px 70px rgba(0, 0, 0, 0.72),
+      0 0 38px rgba(255, 210, 110, 0.09);
+  }
+  .theater:fullscreen, .theater:-webkit-full-screen {
+    width: 100vw; height: 100vh; max-width: none; border-radius: 0; border: none;
+  }
+
+  /* High-DPI Direct Canvas + Dynamic-ViewBox Vector SVG Stack */
+  #viewport { position: absolute; inset: 0; overflow: hidden; }
+  #comicCanvas {
+    position: absolute; inset: 0;
+    width: 100%; height: 100%;
+    z-index: 2; display: block;
+  }
+  .world-svg {
+    position: absolute; inset: 0;
+    width: 100%; height: 100%;
+    pointer-events: none;
+  }
+  #spotSvg { z-index: 6; transition: opacity 0.45s ease; }
+  #fxSvg   { z-index: 7; transition: opacity 0.35s ease; }
+  #penSvg  { z-index: 8; transition: opacity 0.25s ease; }
+
+  /* Clickable Comic Panel Hotspots */
+  #hitLayer { position: absolute; inset: 0; z-index: 9; pointer-events: none; }
+  .panel-hit {
+    position: absolute; pointer-events: auto; cursor: pointer;
+    border-radius: 8px; border: 2px solid transparent;
+    transition: border-color 0.22s ease, background 0.22s ease, box-shadow 0.22s ease;
+  }
+  .panel-hit:not(.is-current):hover,
+  .theater.overview-mode .panel-hit:hover {
+    border-color: rgba(255, 213, 107, 0.92);
+    background: rgba(255, 224, 120, 0.08);
+    box-shadow: 0 0 18px rgba(255, 213, 107, 0.35) inset;
+  }
+  .panel-hit .hit-tip {
+    position: absolute; left: 50%; top: 50%;
+    transform: translate(-50%, -50%) scale(0.92);
+    background: rgba(11, 16, 30, 0.92);
+    color: var(--gold-bright);
+    border: 1px solid rgba(255, 213, 107, 0.55);
+    padding: 6px 13px; border-radius: 999px;
+    font-size: clamp(11px, 1vw, 14px); font-weight: 700;
+    white-space: nowrap; opacity: 0; pointer-events: none;
+    transition: opacity 0.18s ease, transform 0.18s ease;
+    box-shadow: 0 6px 16px rgba(0, 0, 0, 0.55);
+  }
+  .panel-hit:not(.is-current):hover .hit-tip,
+  .theater.overview-mode .panel-hit:hover .hit-tip {
+    opacity: 1; transform: translate(-50%, -50%) scale(1);
+  }
+
+  /* Top HUD */
+  .top-hud {
+    position: absolute; top: 14px; left: 16px; right: 16px; z-index: 20;
+    display: flex; align-items: center; justify-content: space-between; gap: 10px;
+    pointer-events: none; transition: opacity 0.45s ease;
+  }
+  .theater.idle .top-hud { opacity: 0.26; }
+  .hud-right {
+    display: flex; align-items: center; gap: 7px; pointer-events: auto;
+  }
+  .page-pill, .mini-pill {
+    pointer-events: auto;
+    display: inline-flex; align-items: center; gap: 8px;
+    padding: 7px 15px; border-radius: 999px;
+    background: rgba(10, 15, 28, 0.84);
+    border: 1px solid var(--border-gold);
+    backdrop-filter: blur(10px);
+    color: #f8fafc;
+    font-size: clamp(11.5px, 1.08vw, 15px); font-weight: 700;
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+    white-space: nowrap;
+  }
+  .page-tabs {
+    display: inline-flex; align-items: center; gap: 4px;
+    padding: 4px 6px; border-radius: 999px;
+    background: rgba(10, 15, 28, 0.84);
+    border: 1px solid var(--border-gold);
+    backdrop-filter: blur(10px);
+  }
+  .pg-tab {
+    cursor: pointer; border: none;
+    padding: 4px 10px; border-radius: 999px;
+    background: transparent; color: #cbd5e1;
+    font-family: inherit; font-size: clamp(11px, 0.98vw, 13.5px); font-weight: 700;
+    transition: all 0.16s ease;
+  }
+  .pg-tab:hover { background: rgba(255, 255, 255, 0.14); color: #fff; }
+  .pg-tab.active {
+    background: linear-gradient(135deg, var(--warm-red), var(--warm-orange));
+    color: #fff; box-shadow: 0 3px 10px rgba(235, 152, 40, 0.4);
+  }
+
+  .dot-live {
+    width: 9px; height: 9px; border-radius: 50%;
+    background: #facc15; box-shadow: 0 0 10px #facc15;
+    animation: pulseDot 1.8s ease-in-out infinite;
+  }
+  @keyframes pulseDot {
+    0%, 100% { transform: scale(1); opacity: 0.9; }
+    50% { transform: scale(1.28); opacity: 1; }
+  }
+  .mini-pill {
+    cursor: pointer;
+    transition: transform 0.15s ease, background 0.2s ease, border-color 0.2s ease;
+  }
+  .mini-pill:hover {
+    background: rgba(30, 41, 68, 0.92);
+    border-color: rgba(255, 220, 130, 0.65);
+    transform: translateY(-1px);
+  }
+  .mini-pill.active {
+    background: linear-gradient(135deg, var(--warm-red), var(--warm-orange));
+    border-color: rgba(255, 236, 179, 0.8); color: #fff;
+  }
+
+  /* Synchronized Karaoke Subtitle Pill */
+  .subtitle-wrap {
+    position: absolute; left: 50%; bottom: 108px;
+    transform: translateX(-50%); z-index: 22;
+    max-width: 90%; pointer-events: none;
+    transition: bottom 0.38s cubic-bezier(0.25, 0.8, 0.25, 1), opacity 0.28s ease;
+  }
+  .theater.idle .subtitle-wrap { bottom: 22px; }
+  .subtitle-wrap.hidden { opacity: 0; }
+  .subtitle-pill {
+    display: inline-flex; align-items: center; gap: 12px;
+    padding: 10px 22px; border-radius: 16px;
+    background: rgba(9, 13, 24, 0.88);
+    border: 1.5px solid rgba(255, 215, 115, 0.45);
+    backdrop-filter: blur(12px);
+    box-shadow: 0 10px 30px rgba(0, 0, 0, 0.55);
+  }
+  .sub-speaker {
+    flex-shrink: 0; padding: 4px 11px; border-radius: 999px;
+    background: rgba(250, 204, 21, 0.18);
+    border: 1px solid rgba(250, 204, 21, 0.55);
+    color: #fde68a; font-size: clamp(11.5px, 1vw, 14.5px); font-weight: 700;
+    white-space: nowrap;
+  }
+  .sub-chars {
+    font-size: clamp(16px, 1.75vw, 27px); font-weight: 800;
+    letter-spacing: 0.04em; line-height: 1.38;
+    color: rgba(255, 255, 255, 0.46);
+  }
+  .sub-chars .ch { display: inline; transition: color 0.1s ease, background 0.1s ease; }
+  .sub-chars .ch.done { color: #fef3c7; }
+  .sub-chars .ch.now {
+    color: #0f172a;
+    background: linear-gradient(180deg, #fef08a 0%, #facc15 100%);
+    border-radius: 6px; padding: 0 2px;
+    box-shadow: 0 0 12px rgba(250, 204, 21, 0.75);
+  }
+
+  /* Ending Banner */
+  .ending-banner {
+    position: absolute; left: 50%; top: 50%;
+    transform: translate(-50%, -50%) scale(0.92);
+    z-index: 25; padding: 28px 42px; border-radius: 22px;
+    background: rgba(11, 16, 30, 0.94);
+    border: 2px solid rgba(255, 215, 115, 0.68);
+    backdrop-filter: blur(14px); text-align: center;
+    opacity: 0; pointer-events: none;
+    transition: opacity 0.4s ease, transform 0.4s ease;
+    box-shadow: 0 20px 60px rgba(0, 0, 0, 0.72);
+  }
+  .ending-banner.show {
+    opacity: 1; pointer-events: auto;
+    transform: translate(-50%, -50%) scale(1);
+  }
+  .ending-banner h2 { font-size: clamp(22px, 2.4vw, 34px); color: var(--gold-bright); margin-bottom: 8px; }
+  .ending-banner p { font-size: clamp(14px, 1.3vw, 18px); color: #cbd5e1; margin-bottom: 18px; }
+  .btn-replay {
+    cursor: pointer; border: none; padding: 11px 28px; border-radius: 999px;
+    background: linear-gradient(135deg, var(--warm-red), var(--warm-orange));
+    color: #fff; font-family: inherit; font-size: 16px; font-weight: 800;
+    box-shadow: 0 8px 22px rgba(235, 152, 40, 0.4);
+  }
+
+  /* Bottom Control Dock */
+  .controls {
+    position: absolute; left: 0; right: 0; bottom: 0; z-index: 24;
+    padding: 18px 16px 12px;
+    background: linear-gradient(to top, rgba(6, 9, 18, 0.96) 0%, rgba(6, 9, 18, 0.82) 68%, rgba(6, 9, 18, 0) 100%);
+    display: flex; flex-direction: column; gap: 9px;
+    transition: opacity 0.38s ease, transform 0.38s ease;
+  }
+  .theater.idle .controls { opacity: 0; transform: translateY(18px); pointer-events: none; }
+
+  .chapters {
+    display: flex; align-items: center; gap: 7px;
+    overflow-x: auto; scrollbar-width: none; padding-bottom: 2px;
+  }
+  .chapters::-webkit-scrollbar { display: none; }
+  .chap-btn {
+    flex-shrink: 0; cursor: pointer;
+    padding: 5px 13px; border-radius: 999px;
+    border: 1px solid rgba(255, 255, 255, 0.16);
+    background: rgba(255, 255, 255, 0.08);
+    color: #e2e8f0; font-family: inherit;
+    font-size: clamp(11px, 0.98vw, 13.5px); font-weight: 700;
+    transition: all 0.18s ease;
+  }
+  .chap-btn:hover { background: rgba(255, 220, 130, 0.2); border-color: rgba(255, 220, 130, 0.55); }
+  .chap-btn.active {
+    background: linear-gradient(135deg, var(--warm-red), var(--warm-orange));
+    border-color: rgba(255, 236, 179, 0.85); color: #fff;
+    box-shadow: 0 4px 14px rgba(235, 152, 40, 0.38);
+  }
+  .chap-nav-btn {
+    flex-shrink: 0; cursor: pointer;
+    padding: 5px 11px; border-radius: 999px;
+    border: 1px solid rgba(255, 220, 130, 0.35);
+    background: rgba(255, 220, 130, 0.12);
+    color: #fde68a; font-family: inherit;
+    font-size: clamp(11px, 0.95vw, 13px); font-weight: 700;
+  }
+  .chap-nav-btn:hover { background: rgba(255, 220, 130, 0.24); }
+  .chap-nav-btn:disabled { opacity: 0.32; cursor: default; }
+
+  .timeline-row { display: flex; align-items: center; gap: 8px; flex-wrap: nowrap; }
+  .ctrl-btn {
+    cursor: pointer; border: 1px solid rgba(255, 255, 255, 0.16);
+    background: rgba(255, 255, 255, 0.08); color: #e2e8f0;
+    border-radius: 10px; padding: 6px 11px; font-family: inherit;
+    font-size: clamp(11px, 0.95vw, 13.5px); font-weight: 700;
+    white-space: nowrap; transition: all 0.16s ease;
+  }
+  .ctrl-btn:hover { background: rgba(255, 255, 255, 0.18); border-color: rgba(255, 220, 130, 0.55); }
+  .ctrl-btn.primary {
+    background: linear-gradient(135deg, var(--warm-red), var(--warm-orange));
+    border-color: rgba(255, 236, 179, 0.75); color: #fff; padding: 6px 15px;
+  }
+  .ctrl-btn.on {
+    background: rgba(250, 204, 21, 0.2);
+    border-color: rgba(250, 204, 21, 0.65); color: #fef08a;
+  }
+
+  .scrubber-wrap {
+    position: relative; flex: 1; min-width: 110px;
+    display: flex; align-items: center; height: 26px;
+  }
+  .scrubber {
+    -webkit-appearance: none; appearance: none;
+    width: 100%; height: 7px; border-radius: 999px;
+    background: rgba(255, 255, 255, 0.22); outline: none;
+    cursor: pointer; position: relative; z-index: 2;
+  }
+  .scrubber::-webkit-slider-thumb {
+    -webkit-appearance: none; appearance: none;
+    width: 16px; height: 16px; border-radius: 50%;
+    background: #fde047; border: 2px solid #fff;
+    box-shadow: 0 0 10px rgba(250, 204, 21, 0.8); cursor: pointer;
+  }
+  .tick-layer {
+    position: absolute; left: 0; right: 0; top: 50%;
+    height: 14px; transform: translateY(-50%);
+    pointer-events: none; z-index: 1;
+  }
+  .page-tick {
+    position: absolute; top: 0; bottom: 0; width: 3px;
+    background: rgba(250, 204, 21, 0.9); border-radius: 2px;
+  }
+  .time-label {
+    font-variant-numeric: tabular-nums;
+    font-size: clamp(11px, 0.95vw, 13px); color: #cbd5e1;
+    white-space: nowrap; min-width: 84px; text-align: center;
+  }
+
+  /* Splash Screen */
+  .splash {
+    position: absolute; inset: 0; z-index: 40;
+    display: flex; flex-direction: column;
+    align-items: center; justify-content: center;
+    text-align: center; padding: 28px;
+    background: radial-gradient(circle at 50% 42%, rgba(20, 29, 52, 0.82) 0%, rgba(7, 10, 20, 0.93) 100%);
+    backdrop-filter: blur(5px); cursor: pointer;
+    transition: opacity 0.45s ease;
+  }
+  .splash.gone { opacity: 0; pointer-events: none; }
+  .splash-badge {
+    display: inline-block; padding: 7px 18px; border-radius: 999px;
+    background: rgba(250, 204, 21, 0.16);
+    border: 1px solid rgba(250, 204, 21, 0.55);
+    color: #fde68a; font-size: clamp(12px, 1.15vw, 16px);
+    font-weight: 700; margin-bottom: 14px;
+  }
+  .splash h1 {
+    font-size: clamp(32px, 4.4vw, 62px); font-weight: 900;
+    color: #fffbeb; text-shadow: 0 4px 28px rgba(250, 204, 21, 0.42);
+    letter-spacing: 0.06em; margin-bottom: 8px;
+  }
+  .splash-sub { font-size: clamp(15px, 1.45vw, 21px); color: #cbd5e1; margin-bottom: 20px; }
+  .feature-pills {
+    display: flex; flex-wrap: wrap; justify-content: center; gap: 9px;
+    max-width: 840px; margin-bottom: 24px;
+  }
+  .f-pill {
+    padding: 6px 14px; border-radius: 999px;
+    background: rgba(255, 255, 255, 0.09);
+    border: 1px solid rgba(255, 255, 255, 0.18);
+    font-size: clamp(12px, 1.05vw, 15px); color: #f1f5f9; font-weight: 600;
+  }
+  .splash-actions {
+    display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 12px;
+  }
+  .btn-start {
+    cursor: pointer; border: none; padding: 15px 38px; border-radius: 999px;
+    background: linear-gradient(135deg, var(--warm-red) 0%, var(--warm-orange) 100%);
+    color: #fff; font-family: inherit;
+    font-size: clamp(18px, 1.6vw, 23px); font-weight: 900; letter-spacing: 0.04em;
+    box-shadow: 0 12px 34px rgba(235, 152, 40, 0.5), 0 0 0 3px rgba(255, 236, 179, 0.3);
+    transition: transform 0.18s ease, box-shadow 0.18s ease;
+  }
+  .btn-start:hover {
+    transform: scale(1.05);
+    box-shadow: 0 16px 42px rgba(235, 152, 40, 0.65), 0 0 0 5px rgba(255, 236, 179, 0.42);
+  }
+  .splash-quick-pages {
+    display: flex; gap: 8px; margin-top: 16px;
+  }
+  .sq-btn {
+    cursor: pointer; border: 1px solid rgba(255, 220, 130, 0.4);
+    background: rgba(255, 255, 255, 0.08); color: #fef3c7;
+    padding: 6px 14px; border-radius: 999px; font-family: inherit;
+    font-size: clamp(12px, 1vw, 14px); font-weight: 700;
+    transition: all 0.16s ease;
+  }
+  .sq-btn:hover { background: rgba(255, 220, 130, 0.25); transform: translateY(-1px); }
+  .splash-status { margin-top: 12px; font-size: clamp(12px, 1vw, 14px); color: #94a3b8; }
+
+  .hint-bar {
+    display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 14px;
+    font-size: clamp(11px, 0.95vw, 13px); color: #94a3b8;
+  }
+  .hint-bar kbd {
+    display: inline-block; padding: 2px 7px; border-radius: 5px;
+    background: rgba(255, 255, 255, 0.1);
+    border: 1px solid rgba(255, 255, 255, 0.2);
+    color: #e2e8f0; font-family: inherit; font-weight: 700; margin-right: 3px;
+  }
+</style>
+</head>
+<body>
+<div class="app-shell">
+  <div class="theater" id="theater">
+    <div id="viewport">
+      <!-- High-DPI Direct Canvas: supersamples 1792x2400 artwork + native multiply highlighter -->
+      <canvas id="comicCanvas"></canvas>
+
+      <!-- Native Vector Dynamic-ViewBox SVG Overlays -->
+      <svg class="world-svg" id="spotSvg" viewBox="0 0 1600 900" preserveAspectRatio="none">
+        <defs>
+          <filter id="spotBlur" x="-30%" y="-30%" width="160%" height="160%">
+            <feGaussianBlur stdDeviation="16"/>
+          </filter>
+          <filter id="haloGlow" x="-40%" y="-40%" width="180%" height="180%">
+            <feGaussianBlur stdDeviation="5" result="blur"/>
+            <feMerge>
+              <feMergeNode in="blur"/>
+              <feMergeNode in="SourceGraphic"/>
+            </feMerge>
+          </filter>
+          <mask id="spotMask" maskUnits="userSpaceOnUse" x="-400" y="-400" width="2400" height="1700">
+            <rect x="-400" y="-400" width="2400" height="1700" fill="white"/>
+            <g filter="url(#spotBlur)">
+              <rect id="spotHoleA" x="520" y="60" width="250" height="60" rx="18" ry="18" fill="black"/>
+              <ellipse id="spotHoleB" cx="655" cy="210" rx="115" ry="80" fill="black"/>
+            </g>
+          </mask>
+        </defs>
+        <rect id="spotVeil" x="-400" y="-400" width="2400" height="1700" fill="rgba(5, 9, 22, 0.78)" mask="url(#spotMask)"/>
+        <ellipse id="spotHalo" cx="655" cy="210" rx="115" ry="80" fill="none" stroke="rgba(255, 224, 118, 0.78)" stroke-width="3.2" filter="url(#haloGlow)"/>
+      </svg>
+
+      <svg class="world-svg" id="fxSvg" viewBox="0 0 1600 900" preserveAspectRatio="none">
+        <defs>
+          <radialGradient id="warmBeam" cx="50%" cy="50%" r="50%">
+            <stop offset="0%" stop-color="#fde047" stop-opacity="0.48"/>
+            <stop offset="55%" stop-color="#fb923c" stop-opacity="0.18"/>
+            <stop offset="100%" stop-color="#fb923c" stop-opacity="0"/>
+          </radialGradient>
+          <filter id="emojiShadow" x="-40%" y="-40%" width="180%" height="180%">
+            <feDropShadow dx="0" dy="2" stdDeviation="2.5" flood-color="rgba(0,0,0,0.65)"/>
+          </filter>
+        </defs>
+        <g id="fxGroup"></g>
+      </svg>
+
+      <svg class="world-svg" id="penSvg" viewBox="0 0 1600 900" preserveAspectRatio="none">
+        <g id="highlighterPen" opacity="0" transform="translate(600, 100)">
+          <circle cx="0" cy="0" r="9.5" fill="rgba(255, 235, 59, 0.55)"/>
+          <circle cx="0" cy="0" r="3.4" fill="#ffffff"/>
+          <g transform="rotate(34) scale(0.46)">
+            <polygon points="0,0 10,-9 16,-3 6,6" fill="#fde047" stroke="#ca8a04" stroke-width="1.5"/>
+            <rect x="12" y="-12" width="12" height="16" rx="2" fill="#1e293b"/>
+            <rect x="23" y="-15" width="66" height="22" rx="5" fill="#facc15" stroke="#b45309" stroke-width="2"/>
+            <rect x="27" y="-11" width="56" height="5" rx="2.5" fill="rgba(255,255,255,0.52)"/>
+            <rect x="86" y="-14" width="14" height="20" rx="4" fill="#ea580c"/>
+          </g>
+        </g>
+      </svg>
+
+      <div id="hitLayer"></div>
+    </div>
+
+    <!-- Top HUD -->
+    <div class="top-hud">
+      <div class="page-pill">
+        <span class="dot-live"></span>
+        <span id="hudTitle">第 1 / __N_PAGES__ 頁・__SHORT_TITLE__</span>
+      </div>
+      <div class="hud-right">
+        <div class="page-tabs" id="pageTabs"></div>
+        <button class="mini-pill" id="btnOverview" title="切換全頁總覽 / 亮光聚焦 (快捷鍵 O)">🗺 全頁總覽</button>
+      </div>
+    </div>
+
+    <!-- Synchronized Karaoke Subtitle Pill -->
+    <div class="subtitle-wrap" id="subWrap">
+      <div class="subtitle-pill">
+        <span class="sub-speaker" id="subBadge">📖 P1・第 1 格</span>
+        <div class="sub-chars" id="subChars">準備開始朗讀…</div>
+      </div>
+    </div>
+
+    <!-- Ending Banner -->
+    <div class="ending-banner" id="endingBanner">
+      <h2>✨ 全課 __N_PAGES__ 頁朗讀完成！</h2>
+      <p>你專心看完了__SHORT_TITLE__全部 __N_PANELS__ 格漫畫，太棒了！</p>
+      <button class="btn-replay" id="btnReplay">🔄 從第 1 頁再看一次</button>
+    </div>
+
+    <!-- Bottom Interactive Control Dock -->
+    <div class="controls" id="controls">
+      <div class="chapters" id="chapterBar"></div>
+      <div class="timeline-row">
+        <button class="ctrl-btn" id="btnPrev" title="上一格 (←)">⏮</button>
+        <button class="ctrl-btn primary" id="btnPlay" title="播放 / 暫停 (Space)">▶ 播放</button>
+        <button class="ctrl-btn" id="btnNext" title="下一格 (→)">⏭</button>
+
+        <div class="scrubber-wrap">
+          <div class="tick-layer" id="tickLayer"></div>
+          <input type="range" class="scrubber" id="scrubber" min="0" max="2000" value="0" step="1">
+        </div>
+        <span class="time-label" id="timeLabel">00:00 / __DURATION_STR__</span>
+
+        <button class="ctrl-btn" id="btnSpeed" title="切換朗讀語速">語速 __BASE_SPEED_STR__x</button>
+        <button class="ctrl-btn on" id="togHL" title="開關螢光筆畫線">🖍 螢光筆</button>
+        <button class="ctrl-btn on" id="togSpot" title="開關變暗亮光聚焦">🔦 聚焦</button>
+        <button class="ctrl-btn on" id="togCam" title="開關漸變放大與平移">🔍 運鏡</button>
+        <button class="ctrl-btn on" id="togFX" title="開關 SVG/Emoji 動效">✨ 動效</button>
+        <button class="ctrl-btn on" id="togSub" title="開關底部大字字幕">💬 字幕</button>
+        <button class="ctrl-btn" id="btnFS" title="全螢幕 (F)">⛶</button>
+      </div>
+    </div>
+
+    <!-- Initial Splash Overlay -->
+    <div class="splash" id="splash">
+      <div class="splash-badge">__BADGE_TEXT__</div>
+      <h1>__SHORT_TITLE__</h1>
+      <div class="splash-sub">__SPLASH_SUB__</div>
+      <div class="feature-pills">
+        <span class="f-pill">💎 2× 高畫質 Canvas 直繪</span>
+        <span class="f-pill">🖍 螢光筆逐詞畫線</span>
+        <span class="f-pill">🔦 亮光隨語音動態追蹤</span>
+        <span class="f-pill">🌧️ __N_PANELS__ 格專屬情境動效</span>
+        <span class="f-pill">📖 __N_PAGES__ 頁連播・自由跳頁跳格</span>
+      </div>
+      <div class="splash-actions">
+        <button class="btn-start" id="btnStart">▶ 從第 1 頁開始播放（__BASE_SPEED_STR__ 倍速）</button>
+      </div>
+      <div class="splash-quick-pages" id="splashQuickPages"></div>
+      <div class="splash-status">已內建全課台灣國語語音（__DURATION_STR__）與 __N_PAGES__ 頁高畫質原畫，免連網隨時播放</div>
+    </div>
+  </div>
+
+  <div class="hint-bar">
+    <span>👆 點擊漫畫格跳讀</span>
+    <span><kbd>Space</kbd> 播放／暫停</span>
+    <span><kbd>←</kbd><kbd>→</kbd> 上／下一格</span>
+    <span><kbd>1</kbd>–<kbd>__N_PAGES__</kbd> 切換第 1～__N_PAGES__ 頁</span>
+    <span><kbd>O</kbd> 全頁總覽</span>
+    <span><kbd>F</kbd> 全螢幕</span>
+  </div>
+</div>
+
+<!-- Embedded Full 5-Page 0.8x Native-Speed Taiwanese Mandarin Narration -->
+<audio id="audio" preload="auto" src="data:audio/mpeg;base64,__AUDIO_B64__"></audio>
+
+<script>
+(() => {
+  const DATA = __TIMELINE_JSON__;
+  const PAGES = DATA.pages;
+  const PANELS = DATA.panels;
+  const DURATION = DATA.duration;
+  const PAGE_SOURCES = __PAGES_B64_JSON__;
+
+  // World Coordinate Mapping: 896x1200 comic sheet centered in 1600x900 stage
+  const IMG_W = DATA.imgW || 896;
+  const IMG_H = DATA.imgH || 1200;
+  const PAGE_S = Math.min(1440 / IMG_W, 840 / IMG_H);
+  const PAGE_W = IMG_W * PAGE_S;
+  const PAGE_H = IMG_H * PAGE_S;
+  const PAGE_X = (1600 - PAGE_W) / 2;
+  const PAGE_Y = (900 - PAGE_H) / 2;
+  const wx = (ix) => PAGE_X + ix * PAGE_S;
+  const wy = (iy) => PAGE_Y + iy * PAGE_S;
+  const ws = (iv) => iv * PAGE_S;
+
+  const SVG_NS = "http://www.w3.org/2000/svg";
+  const el = (id) => document.getElementById(id);
+
+  const theater = el("theater");
+  const viewport = el("viewport");
+  const canvas = el("comicCanvas");
+  const ctx = canvas.getContext("2d", { alpha: true });
+  const spotSvg = el("spotSvg");
+  const spotHoleA = el("spotHoleA");
+  const spotHoleB = el("spotHoleB");
+  const spotHalo = el("spotHalo");
+  const fxSvg = el("fxSvg");
+  const fxGroup = el("fxGroup");
+  const penSvg = el("penSvg");
+  const penEl = el("highlighterPen");
+  const hitLayer = el("hitLayer");
+  const hudTitle = el("hudTitle");
+  const pageTabs = el("pageTabs");
+  const splashQuickPages = el("splashQuickPages");
+  const subWrap = el("subWrap");
+  const subBadge = el("subBadge");
+  const subChars = el("subChars");
+  const chapterBar = el("chapterBar");
+  const tickLayer = el("tickLayer");
+  const scrubber = el("scrubber");
+  const timeLabel = el("timeLabel");
+  const btnPlay = el("btnPlay");
+  const btnPrev = el("btnPrev");
+  const btnNext = el("btnNext");
+  const btnSpeed = el("btnSpeed");
+  const btnOverview = el("btnOverview");
+  const btnFS = el("btnFS");
+  const splash = el("splash");
+  const btnStart = el("btnStart");
+  const endingBanner = el("endingBanner");
+  const btnReplay = el("btnReplay");
+  const audio = el("audio");
+
+  // Preload all 5 2x-HD comic page images
+  const pageImgs = {};
+  const pageReady = {};
+  PAGES.forEach((pgObj) => {
+    const p = pgObj.page;
+    const im = new Image();
+    im.onload = () => { pageReady[p] = true; };
+    im.src = PAGE_SOURCES[String(p)];
+    pageImgs[p] = im;
+  });
+
+  // Smooth crossfade state when turning pages
+  let shownPage = 1;
+  let prevPage = 1;
+  let pageFadeStart = -9999;
+  const PAGE_FADE_MS = 450;
+
+  function syncCanvasResolution() {
+    const rect = viewport.getBoundingClientRect();
+    const dpr = Math.min(window.devicePixelRatio || 1, 2.5);
+    const targetW = Math.max(1, Math.round(rect.width * dpr));
+    const targetH = Math.max(1, Math.round(rect.height * dpr));
+    if (canvas.width !== targetW || canvas.height !== targetH) {
+      canvas.width = targetW;
+      canvas.height = targetH;
+    }
+  }
+  new ResizeObserver(syncCanvasResolution).observe(viewport);
+  window.addEventListener("resize", syncCanvasResolution);
+
+  const state = {
+    hl: true,
+    spot: true,
+    cam: true,
+    fx: true,
+    sub: true,
+    overview: false,
+    seeking: false,
+    started: false,
+    activePanelIdx: -1,
+    activePage: -1,
+    lastSubPanelId: -1,
+  };
+
+  const SPEEDS = [
+    { label: "語速 __BASE_SPEED_STR__x", rate: 1.0 },
+    { label: "語速 1.0x", rate: 1.25 },
+    { label: "語速 1.2x", rate: 1.5 },
+    { label: "語速 0.65x", rate: 0.8125 },
+  ];
+  let speedIdx = 0;
+
+  const camCur = { cx: 800, cy: 450, scale: 0.94 };
+  const spotCur = {
+    ax: 520, ay: 60, aw: 250, ah: 60,
+    bx: 655, by: 210, brx: 115, bry: 80,
+    veilOpacity: 0,
+  };
+
+  // 6 reusable panel hotspot nodes (re-bound automatically when page changes)
+  const hitNodes = [];
+
+  function fmtTime(sec) {
+    const s = Math.max(0, Math.floor(sec));
+    const m = Math.floor(s / 60);
+    const r = s % 60;
+    return `${String(m).padStart(2, "0")}:${String(r).padStart(2, "0")}`;
+  }
+
+  function svgNode(tag, attrs = {}) {
+    const n = document.createElementNS(SVG_NS, tag);
+    for (const [k, v] of Object.entries(attrs)) n.setAttribute(k, v);
+    return n;
+  }
+
+  function buildUI() {
+    // Top-right Page Switcher Tabs (第1頁 .. 第5頁) + Splash Quick-Jump Buttons + Scrubber Page Ticks
+    PAGES.forEach((pg, pi) => {
+      const tab = document.createElement("button");
+      tab.className = "pg-tab";
+      tab.textContent = `第${pg.page}頁`;
+      tab.title = `${pg.title} (快捷鍵 ${pg.page})`;
+      tab.addEventListener("click", () => jumpToPage(pg.page, true));
+      pageTabs.appendChild(tab);
+
+      const sq = document.createElement("button");
+      sq.className = "sq-btn";
+      sq.textContent = `跳至第 ${pg.page} 頁`;
+      sq.addEventListener("click", (e) => {
+        e.stopPropagation();
+        jumpToPage(pg.page, true);
+      });
+      splashQuickPages.appendChild(sq);
+
+      if (pi > 0) {
+        const tick = document.createElement("div");
+        tick.className = "page-tick";
+        tick.style.left = `${(pg.start / DURATION) * 100}%`;
+        tickLayer.appendChild(tick);
+      }
+    });
+
+    // 6 Clickable Panel Hotspots for the current page
+    for (let slot = 0; slot < 6; slot++) {
+      const hit = document.createElement("div");
+      hit.className = "panel-hit";
+      hit.innerHTML = `<span class="hit-tip"></span>`;
+      hit.addEventListener("click", (ev) => {
+        ev.stopPropagation();
+        const pg = state.activePage > 0 ? state.activePage : 1;
+        const targetIdx = (pg - 1) * 6 + slot;
+        if (state.overview) toggleOverview(false);
+        jumpToPanel(targetIdx, true);
+      });
+      hitLayer.appendChild(hit);
+      hitNodes.push(hit);
+    }
+
+    timeLabel.textContent = `00:00 / ${fmtTime(DURATION)}`;
+    syncCanvasResolution();
+  }
+
+  function rebuildChapterBarForPage(pageNum) {
+    chapterBar.innerHTML = "";
+    const prevBtn = document.createElement("button");
+    prevBtn.className = "chap-nav-btn";
+    prevBtn.textContent = "◀ 上一頁";
+    prevBtn.disabled = pageNum <= 1;
+    prevBtn.addEventListener("click", () => jumpToPage(pageNum - 1, true));
+    chapterBar.appendChild(prevBtn);
+
+    const pgPanels = PANELS.map((p, gi) => ({ p, gi })).filter(x => x.p.page === pageNum);
+    pgPanels.forEach(({ p, gi }, i) => {
+      const b = document.createElement("button");
+      b.className = "chap-btn";
+      b.textContent = p.label;
+      b.dataset.gidx = gi;
+      b.addEventListener("click", () => jumpToPanel(gi, true));
+      chapterBar.appendChild(b);
+      if (hitNodes[i]) hitNodes[i].querySelector(".hit-tip").textContent = `👆 點擊朗讀：${p.label}`;
+    });
+
+    const nextBtn = document.createElement("button");
+    nextBtn.className = "chap-nav-btn";
+    nextBtn.textContent = "下一頁 ▶";
+    nextBtn.disabled = pageNum >= PAGES.length;
+    nextBtn.addEventListener("click", () => jumpToPage(pageNum + 1, true));
+    chapterBar.appendChild(nextBtn);
+  }
+
+  function getActivePanelIndex(t) {
+    for (let i = 0; i < PANELS.length; i++) {
+      if (t >= PANELS[i].segStart && t < PANELS[i].segEnd) return i;
+    }
+    if (t < PANELS[0].segStart) return 0;
+    return PANELS.length - 1;
+  }
+
+  function evalLineProgress(line, t) {
+    if (t <= line.t0) return 0;
+    if (t >= line.t1) return 1;
+    const pts = line.pts;
+    if (!pts || pts.length < 2) {
+      return Math.max(0, Math.min(1, (t - line.t0) / Math.max(0.05, line.t1 - line.t0)));
+    }
+    if (t <= pts[0][0]) return pts[0][1];
+    for (let i = 0; i < pts.length - 1; i++) {
+      const [t0, r0] = pts[i];
+      const [t1, r1] = pts[i + 1];
+      if (t >= t0 && t <= t1) {
+        if (t1 <= t0) return r1;
+        return r0 + ((t - t0) / (t1 - t0)) * (r1 - r0);
+      }
+    }
+    return 1;
+  }
+
+  function evalDynamicSpot(panel, absT) {
+    const kfs = panel.spotFrames;
+    if (!kfs || kfs.length === 0) return [448, 600, 120, 100];
+    const st = absT - panel.speechStart;
+    if (st <= kfs[0].t) return kfs[0].oval;
+    for (let i = 0; i < kfs.length - 1; i++) {
+      const a = kfs[i], b = kfs[i + 1];
+      if (st >= a.t && st <= b.t) {
+        const span = Math.max(0.05, b.t - a.t);
+        const u = (st - a.t) / span;
+        const ease = 0.5 - 0.5 * Math.cos(Math.PI * u);
+        return [
+          a.oval[0] + (b.oval[0] - a.oval[0]) * ease,
+          a.oval[1] + (b.oval[1] - a.oval[1]) * ease,
+          a.oval[2] + (b.oval[2] - a.oval[2]) * ease,
+          a.oval[3] + (b.oval[3] - a.oval[3]) * ease,
+        ];
+      }
+    }
+    return kfs[kfs.length - 1].oval;
+  }
+
+  function renderCanvasAndPen(panel, t, nowMs, vx, vy, vw, vh) {
+    const cw = canvas.width;
+    const ch = canvas.height;
+    ctx.clearRect(0, 0, cw, ch);
+
+    const curPg = panel.page;
+    if (!pageReady[curPg]) return;
+
+    const sx = cw / vw;
+    const sy = ch / vh;
+
+    ctx.save();
+    ctx.setTransform(sx, 0, 0, sy, -vx * sx, -vy * sy);
+
+    // Soft sheet drop shadow
+    ctx.save();
+    ctx.shadowColor = "rgba(0, 0, 0, 0.62)";
+    ctx.shadowBlur = 24 * Math.min(sx, sy);
+    ctx.shadowOffsetY = 8 * sy;
+    ctx.fillStyle = "#ffffff";
+    ctx.fillRect(PAGE_X, PAGE_Y, PAGE_W, PAGE_H);
+    ctx.restore();
+
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = "high";
+
+    // Smooth crossfade on page turn
+    const fadeElapsed = nowMs - pageFadeStart;
+    if (prevPage !== curPg && fadeElapsed < PAGE_FADE_MS && pageReady[prevPage]) {
+      const alpha = Math.max(0, Math.min(1, fadeElapsed / PAGE_FADE_MS));
+      ctx.drawImage(pageImgs[prevPage], PAGE_X, PAGE_Y, PAGE_W, PAGE_H);
+      ctx.save();
+      ctx.globalAlpha = alpha;
+      ctx.drawImage(pageImgs[curPg], PAGE_X, PAGE_Y, PAGE_W, PAGE_H);
+      ctx.restore();
+    } else {
+      ctx.drawImage(pageImgs[curPg], PAGE_X, PAGE_Y, PAGE_W, PAGE_H);
+    }
+
+    // Native Canvas multiply chisel-tip highlighter
+    let penVisible = false;
+    let penX = 0, penY = 0;
+
+    if (state.hl && panel) {
+      panel.lines.forEach((line) => {
+        const prog = evalLineProgress(line, t);
+        if (prog <= 0.002) return;
+
+        const [ix1, iy1, ix2, iy2] = line.rect;
+        const x1 = wx(ix1) - 3;
+        const y1 = wy(iy1) - 3.2;
+        const fullW = ws(ix2 - ix1) + 6;
+        const h = ws(iy2 - iy1) + 5.2;
+        const x2 = x1 + fullW * prog;
+        const y2 = y1 + h;
+        const slant = 4.5;
+        const isActive = prog < 0.998;
+
+        ctx.save();
+        ctx.globalCompositeOperation = "multiply";
+        const grad = ctx.createLinearGradient(0, y1, 0, y2);
+        if (isActive) {
+          grad.addColorStop(0, "rgba(255, 245, 157, 0.78)");
+          grad.addColorStop(0.5, "rgba(255, 235, 59, 0.92)");
+          grad.addColorStop(1, "rgba(253, 216, 53, 0.84)");
+        } else {
+          grad.addColorStop(0, "rgba(217, 249, 157, 0.52)");
+          grad.addColorStop(1, "rgba(190, 242, 100, 0.60)");
+        }
+        ctx.fillStyle = grad;
+        ctx.beginPath();
+        ctx.moveTo(x1 + slant, y1);
+        ctx.lineTo(x2 + slant, y1);
+        ctx.lineTo(x2, y2);
+        ctx.lineTo(x1, y2);
+        ctx.closePath();
+        ctx.fill();
+
+        ctx.fillStyle = isActive ? "rgba(245, 158, 11, 0.95)" : "rgba(132, 204, 22, 0.72)";
+        ctx.fillRect(x1, y2 - 2.3, Math.max(2, x2 - x1), isActive ? 2.8 : 2.0);
+        ctx.restore();
+
+        if (isActive) {
+          penVisible = true;
+          const bob = Math.sin(nowMs * 0.018) * 1.4;
+          penX = x2 + 2;
+          penY = y1 + h * 0.52 + bob;
+        }
+      });
+    }
+
+    ctx.restore();
+
+    if (penVisible) {
+      penEl.setAttribute("opacity", "1");
+      penEl.setAttribute("transform", `translate(${penX.toFixed(1)}, ${penY.toFixed(1)})`);
+    } else {
+      penEl.setAttribute("opacity", "0");
+    }
+  }
+
+  // Story-matched dynamic SVG & Emoji FX for all 30 panels across Pages 1-5!
+  function updateFX(panel, t, nowMs) {
+    fxGroup.innerHTML = "";
+    if (!state.fx || !panel || state.overview) return;
+
+    const sec = nowMs * 0.001;
+    const [bx, by, bw, bh] = panel.box;
+    const pLeft = wx(bx), pTop = wy(by), pW = ws(bw), pH = ws(bh);
+
+    const addStar = (cx, cy, size, phase, color = "#ffeb75") => {
+      const tw = 0.55 + 0.45 * Math.sin(sec * 3.6 + phase);
+      const r1 = size * (0.75 + 0.35 * tw);
+      const d = `M ${cx} ${cy - r1} Q ${cx} ${cy} ${cx + r1} ${cy} Q ${cx} ${cy} ${cx} ${cy + r1} Q ${cx} ${cy} ${cx - r1} ${cy} Q ${cx} ${cy} ${cx} ${cy - r1} Z`;
+      fxGroup.appendChild(svgNode("path", { d, fill: color, opacity: (0.35 + 0.65 * tw).toFixed(2) }));
+    };
+
+    const addEmoji = (emoji, cx, cy, size, dx = 0, dy = 0, rot = 0, op = 0.95) => {
+      const txt = svgNode("text", {
+        x: (cx + dx).toFixed(1),
+        y: (cy + dy).toFixed(1),
+        "font-size": size,
+        "text-anchor": "middle",
+        "dominant-baseline": "central",
+        filter: "url(#emojiShadow)",
+        opacity: op.toFixed(2),
+        transform: `rotate(${rot.toFixed(1)} ${(cx + dx).toFixed(1)} ${(cy + dy).toFixed(1)})`,
+      });
+      txt.textContent = emoji;
+      fxGroup.appendChild(txt);
+    };
+
+    const addRain = (rx, ry, rw, rh, count = 10) => {
+      for (let i = 0; i < count; i++) {
+        const phase = ((sec * 1.15 + i * 0.37) % 1);
+        const x = rx + ((i * 37.3 + 11) % rw) - phase * 10;
+        const y = ry + phase * rh;
+        const op = Math.sin(phase * Math.PI) * 0.72;
+        fxGroup.appendChild(svgNode("line", {
+          x1: x.toFixed(1), y1: y.toFixed(1),
+          x2: (x - 4.5).toFixed(1), y2: (y + 14).toFixed(1),
+          stroke: "#bae6fd", "stroke-width": "1.8", "stroke-linecap": "round",
+          opacity: op.toFixed(2),
+        }));
+      }
+    };
+
+    const addRipple = (cx, cy, baseRx = 16, baseRy = 5, phaseShift = 0) => {
+      const rip = (sec * 0.9 + phaseShift) % 1;
+      fxGroup.appendChild(svgNode("ellipse", {
+        cx: cx.toFixed(1), cy: cy.toFixed(1),
+        rx: (baseRx + rip * 26).toFixed(1), ry: (baseRy + rip * 8).toFixed(1),
+        fill: "none", stroke: "#7dd3fc", "stroke-width": "2.1",
+        opacity: (1 - rip).toFixed(2),
+      }));
+    };
+
+    const addFloatingNotes = (cx, cy, spread = 24) => {
+      ["🎵", "🎶"].forEach((sym, i) => {
+        const ph = (sec * 0.52 + i * 0.5) % 1;
+        addEmoji(sym, cx + Math.sin(ph * 5 + i) * 8 + i * spread * 0.6, cy - ph * 34, 17, 0, 0, Math.sin(ph * 4) * 10, Math.sin(ph * Math.PI) * 0.95);
+      });
+    };
+
+    const addPetals = (rx, ry, rw, rh, count = 7) => {
+      for (let i = 0; i < count; i++) {
+        const ph = (sec * 0.38 + i * 0.29) % 1;
+        const x = rx + ((i * 43 + 15) % rw) + Math.sin(ph * 6 + i) * 12;
+        const y = ry + ph * rh;
+        const op = Math.sin(ph * Math.PI) * 0.9;
+        fxGroup.appendChild(svgNode("ellipse", {
+          cx: x.toFixed(1), cy: y.toFixed(1), rx: "4.2", ry: "2.1",
+          fill: "#fffbeb", opacity: op.toFixed(2),
+          transform: `rotate(${(ph * 180 + i * 40).toFixed(0)} ${x.toFixed(1)} ${y.toFixed(1)})`,
+        }));
+      }
+    };
+
+    const fx = panel.fx;
+    if (fx === "rain_window") {
+      addRain(pLeft + pW * 0.25, pTop + pH * 0.32, pW * 0.56, pH * 0.44, 11);
+      addStar(pLeft + pW * 0.38, pTop + pH * 0.44, 7.5, 0.2, "#e0f2fe");
+      addStar(pLeft + pW * 0.66, pTop + pH * 0.52, 6.5, 1.9, "#fef08a");
+      addEmoji("🌧️", pLeft + pW * 0.87, pTop + pH * 0.38, 22, 0, Math.sin(sec * 2.6) * 4, Math.sin(sec * 1.8) * 6);
+      addEmoji("💧", pLeft + pW * 0.16, pTop + pH * 0.46, 17, 0, Math.sin(sec * 3.1 + 1) * 5, 0);
+    } else if (fx === "damp_cat") {
+      addRain(pLeft + pW * 0.26, pTop + pH * 0.35, pW * 0.45, pH * 0.26, 8);
+      for (let i = 0; i < 3; i++) {
+        const ph = (sec * 0.55 + i * 0.33) % 1;
+        const z = svgNode("text", {
+          x: (pLeft + pW * 0.54 + Math.sin(ph * 4) * 5 + i * 6).toFixed(1),
+          y: (pTop + pH * 0.78 - ph * 28).toFixed(1),
+          "font-size": (11 + ph * 5).toFixed(1), "font-weight": "900", fill: "#fde68a",
+          opacity: (Math.sin(ph * Math.PI) * 0.92).toFixed(2), filter: "url(#emojiShadow)",
+        });
+        z.textContent = "Z";
+        fxGroup.appendChild(z);
+      }
+      addEmoji("🐱", pLeft + pW * 0.17, pTop + pH * 0.84, 20, 0, Math.sin(sec * 2.4) * 3, Math.sin(sec * 2) * 5);
+      addEmoji("🌧️", pLeft + pW * 0.86, pTop + pH * 0.38, 20, 0, Math.sin(sec * 2.8 + 1) * 4, 0);
+    } else if (fx === "childhood_splash") {
+      addStar(pLeft + pW * 0.60, pTop + pH * 0.38, 9, 0.0);
+      addStar(pLeft + pW * 0.91, pTop + pH * 0.48, 8, 1.5);
+      addRipple(pLeft + pW * 0.76, pTop + pH * 0.49);
+      addEmoji("✨", pLeft + pW * 0.14, pTop + pH * 0.48, 20, 0, Math.sin(sec * 3) * 4, Math.sin(sec * 2) * 8);
+      addEmoji("🌈", pLeft + pW * 0.91, pTop + pH * 0.25, 20, 0, Math.sin(sec * 2.4 + 0.8) * 3.5, 4);
+    } else if (fx === "warm_hug") {
+      fxGroup.appendChild(svgNode("circle", { cx: (pLeft + pW * 0.16).toFixed(1), cy: (pTop + pH * 0.58).toFixed(1), r: (46 * (0.85 + 0.15 * Math.sin(sec * 2.5))).toFixed(1), fill: "url(#warmBeam)" }));
+      for (let i = 0; i < 2; i++) {
+        const ph = (sec * 0.48 + i * 0.5) % 1;
+        addEmoji("💛", pLeft + pW * (0.35 + i * 0.51), pTop + pH * 0.37 - ph * 28, 17, Math.sin(ph * 5) * 4, 0, Math.sin(ph * 4) * 10, Math.sin(ph * Math.PI) * 0.95);
+      }
+      addStar(pLeft + pW * 0.88, pTop + pH * 0.34, 8, 0.7, "#fef08a");
+    } else if (fx === "peaceful_rain") {
+      addRain(pLeft + pW * 0.06, pTop + pH * 0.42, pW * 0.42, pH * 0.42, 8);
+      const ph = (sec * 0.6) % 1;
+      addEmoji("💤", pLeft + pW * 0.92, pTop + pH * 0.27 - ph * 14, 15, 0, 0, 0, Math.sin(ph * Math.PI) * 0.95);
+      addEmoji("🌾", pLeft + pW * 0.12, pTop + pH * 0.86, 20, 0, 0, Math.sin(sec * 2.2) * 9);
+      addEmoji("😌", pLeft + pW * 0.89, pTop + pH * 0.58, 20, 0, Math.sin(sec * 2.6) * 3.5, 0);
+    } else if (fx === "story_book") {
+      addStar(pLeft + pW * 0.64, pTop + pH * 0.72, 9, 0.0, "#fef08a");
+      addStar(pLeft + pW * 0.79, pTop + pH * 0.68, 8, 1.3, "#fde047");
+      addEmoji("📖", pLeft + pW * 0.87, pTop + pH * 0.32, 22, 0, Math.sin(sec * 2.5) * 4, Math.sin(sec * 2) * 6);
+      addEmoji("✨", pLeft + pW * 0.16, pTop + pH * 0.48, 20, 0, Math.sin(sec * 3.2 + 1) * 4, 0);
+    } else if (fx === "kind_teacher") {
+      addStar(pLeft + pW * 0.64, pTop + pH * 0.34, 8.5, 0.2);
+      addStar(pLeft + pW * 0.90, pTop + pH * 0.56, 7.5, 1.8);
+      addEmoji("✨", pLeft + pW * 0.14, pTop + pH * 0.44, 19, 0, Math.sin(sec * 2.8) * 4, 0);
+      addEmoji("📖", pLeft + pW * 0.88, pTop + pH * 0.82, 20, 0, Math.sin(sec * 2.3) * 3, 5);
+    } else if (fx === "gentle_mom") {
+      fxGroup.appendChild(svgNode("circle", { cx: (pLeft + pW * 0.30).toFixed(1), cy: (pTop + pH * 0.44).toFixed(1), r: (42 * (0.88 + 0.12 * Math.sin(sec * 2.4))).toFixed(1), fill: "url(#warmBeam)" }));
+      addStar(pLeft + pW * 0.14, pTop + pH * 0.38, 8, 0.5);
+      addStar(pLeft + pW * 0.89, pTop + pH * 0.38, 8, 2.0);
+      addEmoji("💛", pLeft + pW * 0.89, pTop + pH * 0.82, 19, 0, Math.sin(sec * 2.5) * 4, Math.sin(sec * 2) * 8);
+      addEmoji("🌸", pLeft + pW * 0.13, pTop + pH * 0.78, 18, 0, Math.sin(sec * 2.2) * 3, 0);
+    } else if (fx === "rain_boat_prep") {
+      addRain(pLeft + pW * 0.44, pTop + pH * 0.34, pW * 0.44, pH * 0.48, 11);
+      addEmoji("⛵", pLeft + pW * 0.86, pTop + pH * 0.42, 21, 0, Math.sin(sec * 2.8) * 4, Math.sin(sec * 2.2) * 7);
+      addEmoji("🌧️", pLeft + pW * 0.16, pTop + pH * 0.38, 20, 0, Math.sin(sec * 2.4) * 3.5, 0);
+    } else if (fx === "ditch_boat") {
+      addRain(pLeft + pW * 0.08, pTop + pH * 0.30, pW * 0.84, pH * 0.52, 12);
+      addRipple(pLeft + pW * 0.38, pTop + pH * 0.84, 18, 6);
+      addEmoji("⛵", pLeft + pW * 0.15, pTop + pH * 0.44, 20, 0, Math.sin(sec * 2.6) * 4, Math.sin(sec * 2) * 6);
+      addEmoji("💦", pLeft + pW * 0.88, pTop + pH * 0.44, 19, 0, Math.sin(sec * 3.2) * 4, 0);
+    } else if (fx === "boot_splash") {
+      addRain(pLeft + pW * 0.08, pTop + pH * 0.30, pW * 0.84, pH * 0.55, 12);
+      addRipple(pLeft + pW * 0.42, pTop + pH * 0.78, 20, 7, 0);
+      addRipple(pLeft + pW * 0.68, pTop + pH * 0.82, 16, 6, 0.5);
+      addEmoji("💦", pLeft + pW * 0.15, pTop + pH * 0.50, 22, 0, Math.sin(sec * 4.0) * 5, -8);
+      addEmoji("🎵", pLeft + pW * 0.86, pTop + pH * 0.46, 21, 0, Math.sin(sec * 3.5 + 1) * 5, 8);
+    } else if (fx === "warm_care") {
+      for (let i = 0; i < 2; i++) {
+        const ph = (sec * 0.55 + i * 0.5) % 1;
+        addEmoji("💛", pLeft + pW * (0.48 + i * 0.14), pTop + pH * 0.42 - ph * 24, 16, Math.sin(ph * 5) * 4, 0, 0, Math.sin(ph * Math.PI) * 0.92);
+      }
+      addStar(pLeft + pW * 0.14, pTop + pH * 0.42, 8, 0.4);
+      addEmoji("☕", pLeft + pW * 0.90, pTop + pH * 0.44, 20, 0, Math.sin(sec * 2.4) * 3.5, 0);
+    } else if (fx === "family_table") {
+      addStar(pLeft + pW * 0.14, pTop + pH * 0.34, 8, 0.0);
+      addStar(pLeft + pW * 0.84, pTop + pH * 0.34, 8, 1.4);
+      addEmoji("💛", pLeft + pW * 0.50, pTop + pH * 0.36, 19, 0, Math.sin(sec * 2.8) * 4, 0);
+    } else if (fx === "plum_rain_snail") {
+      addRain(pLeft + pW * 0.08, pTop + pH * 0.28, pW * 0.84, pH * 0.52, 13);
+      addEmoji("🌧️", pLeft + pW * 0.18, pTop + pH * 0.44, 21, 0, Math.sin(sec * 2.5) * 4, 0);
+      addEmoji("🐌", pLeft + pW * 0.88, pTop + pH * 0.64, 19, Math.sin(sec * 1.4) * 3, 0, 0);
+    } else if (fx === "dad_flowers") {
+      addRain(pLeft + pW * 0.58, pTop + pH * 0.32, pW * 0.38, pH * 0.50, 9);
+      addEmoji("🌺", pLeft + pW * 0.88, pTop + pH * 0.48, 20, 0, Math.sin(sec * 2.4) * 4, Math.sin(sec * 2) * 8);
+      addEmoji("🌼", pLeft + pW * 0.12, pTop + pH * 0.72, 19, 0, Math.sin(sec * 2.8 + 1) * 3.5, 0);
+    } else if (fx === "magnolia_tree") {
+      addPetals(pLeft + pW * 0.12, pTop + pH * 0.30, pW * 0.78, pH * 0.62, 9);
+      addStar(pLeft + pW * 0.54, pTop + pH * 0.52, 8, 0.5, "#fffbeb");
+      addEmoji("🌸", pLeft + pW * 0.14, pTop + pH * 0.46, 20, 0, Math.sin(sec * 2.4) * 4, Math.sin(sec * 1.8) * 8);
+      addEmoji("✨", pLeft + pW * 0.88, pTop + pH * 0.78, 19, 0, Math.sin(sec * 3.1) * 4, 0);
+    } else if (fx === "share_flowers") {
+      addRain(pLeft + pW * 0.24, pTop + pH * 0.30, pW * 0.52, pH * 0.54, 9);
+      addPetals(pLeft + pW * 0.30, pTop + pH * 0.45, pW * 0.45, pH * 0.40, 6);
+      addEmoji("💐", pLeft + pW * 0.88, pTop + pH * 0.42, 21, 0, Math.sin(sec * 2.6) * 4, Math.sin(sec * 2) * 6);
+      addEmoji("💛", pLeft + pW * 0.14, pTop + pH * 0.44, 18, 0, Math.sin(sec * 2.8 + 1) * 4, 0);
+    } else if (fx === "erhu_music") {
+      addRain(pLeft + pW * 0.25, pTop + pH * 0.32, pW * 0.48, pH * 0.35, 8);
+      addFloatingNotes(pLeft + pW * 0.76, pTop + pH * 0.56);
+    } else if (fx === "lantern_opera") {
+      const pulse = 0.86 + 0.14 * Math.sin(sec * 2.6);
+      fxGroup.appendChild(svgNode("circle", { cx: (pLeft + pW * 0.50).toFixed(1), cy: (pTop + pH * 0.35).toFixed(1), r: (52 * pulse).toFixed(1), fill: "url(#warmBeam)" }));
+      addFloatingNotes(pLeft + pW * 0.80, pTop + pH * 0.58);
+      addEmoji("🏮", pLeft + pW * 0.12, pTop + pH * 0.46, 20, 0, Math.sin(sec * 2.2) * 3, Math.sin(sec * 1.8) * 6);
+    } else if (fx === "sweet_snacks") {
+      addStar(pLeft + pW * 0.14, pTop + pH * 0.36, 8.5, 0.3);
+      addStar(pLeft + pW * 0.88, pTop + pH * 0.36, 8.5, 1.8);
+      addEmoji("✨", pLeft + pW * 0.50, pTop + pH * 0.34, 20, 0, Math.sin(sec * 3.0) * 4, 0);
+      addEmoji("🍬", pLeft + pW * 0.89, pTop + pH * 0.78, 19, 0, Math.sin(sec * 2.5) * 3.5, 8);
+    } else if (fx === "porch_wish") {
+      addRain(pLeft + pW * 0.54, pTop + pH * 0.32, pW * 0.40, pH * 0.48, 9);
+      addStar(pLeft + pW * 0.16, pTop + pH * 0.46, 8, 0.6);
+      addEmoji("🌧️", pLeft + pW * 0.87, pTop + pH * 0.42, 20, 0, Math.sin(sec * 2.5) * 4, 0);
+      addEmoji("✨", pLeft + pW * 0.16, pTop + pH * 0.64, 19, 0, Math.sin(sec * 3.0) * 4, 0);
+    } else if (fx === "barefoot_splash") {
+      addRain(pLeft + pW * 0.08, pTop + pH * 0.28, pW * 0.84, pH * 0.54, 11);
+      addRipple(pLeft + pW * 0.50, pTop + pH * 0.84, 22, 7);
+      addStar(pLeft + pW * 0.18, pTop + pH * 0.46, 8, 0.2);
+      addStar(pLeft + pW * 0.85, pTop + pH * 0.48, 8, 1.6);
+      addEmoji("💦", pLeft + pW * 0.88, pTop + pH * 0.72, 20, 0, Math.sin(sec * 3.4) * 4, 0);
+    } else if (fx === "lonely_study") {
+      addRain(pLeft + pW * 0.08, pTop + pH * 0.36, pW * 0.48, pH * 0.36, 9);
+      addEmoji("🌧️", pLeft + pW * 0.15, pTop + pH * 0.46, 19, 0, Math.sin(sec * 2.0) * 3, 0);
+      addEmoji("📚", pLeft + pW * 0.88, pTop + pH * 0.46, 19, 0, Math.sin(sec * 2.2) * 3, 0);
+    } else if (fx === "west_lake_flute") {
+      addRain(pLeft + pW * 0.06, pTop + pH * 0.36, pW * 0.88, pH * 0.50, 10);
+      addFloatingNotes(pLeft + pW * 0.36, pTop + pH * 0.48);
+      addEmoji("☂️", pLeft + pW * 0.89, pTop + pH * 0.46, 20, 0, Math.sin(sec * 2.2) * 3.5, 5);
+    } else if (fx === "memory_photo_desk") {
+      addRain(pLeft + pW * 0.08, pTop + pH * 0.32, pW * 0.38, pH * 0.38, 8);
+      addStar(pLeft + pW * 0.40, pTop + pH * 0.56, 8.5, 0.3);
+      addStar(pLeft + pW * 0.88, pTop + pH * 0.42, 7.5, 1.7);
+      addEmoji("✨", pLeft + pW * 0.14, pTop + pH * 0.52, 19, 0, Math.sin(sec * 2.6) * 4, 0);
+    } else if (fx === "framed_photo") {
+      addStar(pLeft + pW * 0.14, pTop + pH * 0.36, 9, 0.0);
+      addStar(pLeft + pW * 0.88, pTop + pH * 0.34, 8.5, 1.3);
+      addStar(pLeft + pW * 0.86, pTop + pH * 0.78, 8, 2.5);
+      addEmoji("💛", pLeft + pW * 0.88, pTop + pH * 0.20, 19, 0, Math.sin(sec * 2.6) * 4, 0);
+    } else if (fx === "train_memory") {
+      addRain(pLeft + pW * 0.58, pTop + pH * 0.42, pW * 0.36, pH * 0.42, 9);
+      addStar(pLeft + pW * 0.72, pTop + pH * 0.30, 8, 0.4);
+      addEmoji("✨", pLeft + pW * 0.14, pTop + pH * 0.34, 19, 0, Math.sin(sec * 2.8) * 4, 0);
+    } else if (fx === "night_lamp_window") {
+      addRain(pLeft + pW * 0.28, pTop + pH * 0.24, pW * 0.42, pH * 0.42, 8);
+      fxGroup.appendChild(svgNode("circle", { cx: (pLeft + pW * 0.24).toFixed(1), cy: (pTop + pH * 0.54).toFixed(1), r: (46 * (0.86 + 0.14 * Math.sin(sec * 2.2))).toFixed(1), fill: "url(#warmBeam)" }));
+      addStar(pLeft + pW * 0.88, pTop + pH * 0.26, 8, 0.7);
+      addEmoji("🌙", pLeft + pW * 0.14, pTop + pH * 0.34, 19, 0, Math.sin(sec * 2.2) * 3.5, 0);
+    } else if (fx === "wooden_clogs") {
+      addStar(pLeft + pW * 0.28, pTop + pH * 0.72, 8.5, 0.3);
+      addStar(pLeft + pW * 0.88, pTop + pH * 0.34, 8, 1.8);
+      addEmoji("💛", pLeft + pW * 0.86, pTop + pH * 0.22, 19, 0, Math.sin(sec * 2.5) * 4, 0);
+    } else if (fx === "lake_peace") {
+      addFloatingNotes(pLeft + pW * 0.48, pTop + pH * 0.62);
+      addStar(pLeft + pW * 0.14, pTop + pH * 0.38, 8.5, 0.2);
+      addStar(pLeft + pW * 0.88, pTop + pH * 0.32, 8, 1.6);
+      addEmoji("💛", pLeft + pW * 0.88, pTop + pH * 0.20, 19, 0, Math.sin(sec * 2.5) * 4, 0);
+    } else if (fx === "sparkle_warm") {
+      addStar(pLeft + pW * 0.14, pTop + pH * 0.38, 8.5, 0.2);
+      addStar(pLeft + pW * 0.88, pTop + pH * 0.36, 8, 1.6);
+      addEmoji("✨", pLeft + pW * 0.87, pTop + pH * 0.78, 19, 0, Math.sin(sec * 2.8) * 4, 0);
+    } else if (fx === "rain_gentle") {
+      addRain(pLeft + pW * 0.10, pTop + pH * 0.32, pW * 0.80, pH * 0.48, 11);
+      addEmoji("🌧️", pLeft + pW * 0.87, pTop + pH * 0.38, 21, 0, Math.sin(sec * 2.5) * 4, 0);
+    } else if (fx === "music_notes") {
+      addFloatingNotes(pLeft + pW * 0.72, pTop + pH * 0.56);
+    } else if (fx === "petals_drift") {
+      addPetals(pLeft + pW * 0.12, pTop + pH * 0.30, pW * 0.78, pH * 0.62, 9);
+      addEmoji("🌸", pLeft + pW * 0.14, pTop + pH * 0.46, 20, 0, Math.sin(sec * 2.4) * 4, 0);
+    } else if (fx === "warm_lamp") {
+      fxGroup.appendChild(svgNode("circle", { cx: (pLeft + pW * 0.22).toFixed(1), cy: (pTop + pH * 0.54).toFixed(1), r: (46 * (0.86 + 0.14 * Math.sin(sec * 2.3))).toFixed(1), fill: "url(#warmBeam)" }));
+      addEmoji("💛", pLeft + pW * 0.86, pTop + pH * 0.36, 18, 0, Math.sin(sec * 2.6) * 4, 0);
+    } else if (fx === "splash_joy") {
+      addRipple(pLeft + pW * 0.50, pTop + pH * 0.82, 20, 7);
+      addEmoji("💦", pLeft + pW * 0.86, pTop + pH * 0.46, 20, 0, Math.sin(sec * 3.4) * 4, 0);
+    } else if (fx === "sleep_zzz") {
+      const ph = (sec * 0.6) % 1;
+      addEmoji("💤", pLeft + pW * 0.84, pTop + pH * 0.40 - ph * 18, 17, 0, 0, 0, Math.sin(ph * Math.PI) * 0.95);
+    }
+  }
+
+  function updateSubtitle(panel, t) {
+    subWrap.classList.toggle("hidden", !state.sub || state.overview);
+    if (!panel) return;
+
+    if (state.lastSubPanelId !== panel.id) {
+      state.lastSubPanelId = panel.id;
+      subBadge.textContent = `📖 P${panel.page}・第 ${panel.localIdx} 格`;
+      subChars.innerHTML = Array.from(panel.text)
+        .map((ch, idx) => `<span class="ch" data-i="${idx}">${ch}</span>`)
+        .join("");
+    }
+
+    let nowStart = -1, nowEnd = -1, doneEnd = 0;
+    for (const sp of panel.spans) {
+      if (t >= sp.t0 && t <= sp.t1 + 0.08) {
+        nowStart = sp.s; nowEnd = sp.e; doneEnd = sp.s;
+        break;
+      } else if (t > sp.t1) {
+        doneEnd = sp.e;
+      }
+    }
+    if (t >= panel.speechEnd) doneEnd = panel.text.length;
+
+    const nodes = subChars.children;
+    for (let i = 0; i < nodes.length; i++) {
+      const cls = (i >= nowStart && i < nowEnd) ? "ch now" : (i < doneEnd ? "ch done" : "ch");
+      if (nodes[i].className !== cls) nodes[i].className = cls;
+    }
+  }
+
+  function tick(nowMs) {
+    const t = audio.currentTime || 0;
+    const pIdx = getActivePanelIndex(t);
+    const panel = PANELS[pIdx];
+
+    // Detect page turn -> crossfade + rebuild 6 chapter pills for current page
+    if (state.activePage !== panel.page) {
+      if (state.activePage > 0) {
+        prevPage = state.activePage;
+        pageFadeStart = nowMs;
+      }
+      shownPage = panel.page;
+      state.activePage = panel.page;
+      rebuildChapterBarForPage(panel.page);
+      document.querySelectorAll(".pg-tab").forEach((tb, i) => tb.classList.toggle("active", i + 1 === panel.page));
+    }
+
+    if (state.activePanelIdx !== pIdx) {
+      state.activePanelIdx = pIdx;
+      hudTitle.textContent = `第 ${panel.page} / ${PAGES.length} 頁・第 ${panel.localIdx} 格｜${panel.title}`;
+      document.querySelectorAll(".chap-btn").forEach((b) => {
+        b.classList.toggle("active", Number(b.dataset.gidx) === pIdx);
+      });
+      hitNodes.forEach((h, i) => h.classList.toggle("is-current", i + 1 === panel.localIdx));
+    }
+
+    if (!state.seeking) {
+      scrubber.value = Math.round((t / DURATION) * 2000);
+    }
+    timeLabel.textContent = `${fmtTime(t)} / ${fmtTime(DURATION)}`;
+
+    const pProg = Math.max(0, Math.min(1, (t - panel.segStart) / Math.max(0.2, panel.segEnd - panel.segStart)));
+    const dynOval = evalDynamicSpot(panel, t);
+
+    // 1. Camera frustum (restrained crisp zoom 2.08 -> 2.28 tracking moving spotlight)
+    let tgtCx = 800, tgtCy = 468, tgtScale = 0.80;
+    if (!state.overview && state.cam && state.started) {
+      const [bx, by, bw, bh] = panel.box;
+      const panelCx = wx(bx + bw * 0.5);
+      const panelCy = wy(by + bh * 0.5);
+      tgtCx = panelCx * 0.72 + wx(dynOval[0]) * 0.28;
+      tgtCy = panelCy * 0.74 + wy(dynOval[1]) * 0.26;
+      const ease = 0.5 - 0.5 * Math.cos(Math.PI * pProg);
+      tgtScale = 2.08 + 0.20 * ease;
+    } else if (!state.started) {
+      tgtCx = 800; tgtCy = 450; tgtScale = 0.94;
+    }
+
+    const lerp = 0.085;
+    camCur.cx += (tgtCx - camCur.cx) * lerp;
+    camCur.cy += (tgtCy - camCur.cy) * lerp;
+    camCur.scale += (tgtScale - camCur.scale) * lerp;
+
+    const screenCenterY = (camCur.scale > 1.2) ? 420 : (state.overview ? 426 : 450);
+    const vw = 1600 / camCur.scale;
+    const vh = 900 / camCur.scale;
+    const vx = camCur.cx - 800 / camCur.scale;
+    const vy = camCur.cy - screenCenterY / camCur.scale;
+
+    // 2. Sync dynamic SVG viewBox across vector overlays
+    const vb = `${vx.toFixed(2)} ${vy.toFixed(2)} ${vw.toFixed(2)} ${vh.toFixed(2)}`;
+    spotSvg.setAttribute("viewBox", vb);
+    fxSvg.setAttribute("viewBox", vb);
+    penSvg.setAttribute("viewBox", vb);
+
+    // 3. Sync 6 panel hotspots of current page
+    const pgStartIdx = (panel.page - 1) * 6;
+    for (let i = 0; i < 6; i++) {
+      const [bx, by, bw, bh] = PANELS[pgStartIdx + i].box;
+      const st = hitNodes[i].style;
+      st.left = `${((wx(bx) - vx) / vw) * 100}%`;
+      st.top = `${((wy(by) - vy) / vh) * 100}%`;
+      st.width = `${(ws(bw) / vw) * 100}%`;
+      st.height = `${(ws(bh) / vh) * 100}%`;
+    }
+
+    // 4. High-DPI Canvas direct render
+    renderCanvasAndPen(panel, t, nowMs, vx, vy, vw, vh);
+
+    // 5. Dual-Hole Dynamic Spotlight & Golden Halo
+    const showSpot = state.spot && !state.overview && state.started;
+    spotCur.veilOpacity += ((showSpot ? 1 : 0) - spotCur.veilOpacity) * 0.12;
+    spotSvg.style.opacity = spotCur.veilOpacity.toFixed(3);
+
+    const [ax1, ay1, ax2, ay2] = panel.spotA;
+    const [bx, by, brx, bry] = dynOval;
+    const tAx = wx(ax1), tAy = wy(ay1), tAw = ws(ax2 - ax1), tAh = ws(ay2 - ay1);
+    const tBx = wx(bx), tBy = wy(by), tBrx = ws(brx), tBry = ws(bry);
+
+    const sLerp = 0.12;
+    spotCur.ax += (tAx - spotCur.ax) * sLerp;
+    spotCur.ay += (tAy - spotCur.ay) * sLerp;
+    spotCur.aw += (tAw - spotCur.aw) * sLerp;
+    spotCur.ah += (tAh - spotCur.ah) * sLerp;
+    spotCur.bx += (tBx - spotCur.bx) * sLerp;
+    spotCur.by += (tBy - spotCur.by) * sLerp;
+    spotCur.brx += (tBrx - spotCur.brx) * sLerp;
+    spotCur.bry += (tBry - spotCur.bry) * sLerp;
+
+    spotHoleA.setAttribute("x", spotCur.ax.toFixed(1));
+    spotHoleA.setAttribute("y", spotCur.ay.toFixed(1));
+    spotHoleA.setAttribute("width", spotCur.aw.toFixed(1));
+    spotHoleA.setAttribute("height", spotCur.ah.toFixed(1));
+    spotHoleB.setAttribute("cx", spotCur.bx.toFixed(1));
+    spotHoleB.setAttribute("cy", spotCur.by.toFixed(1));
+    spotHoleB.setAttribute("rx", spotCur.brx.toFixed(1));
+    spotHoleB.setAttribute("ry", spotCur.bry.toFixed(1));
+
+    const haloPulse = 1 + 0.024 * Math.sin(nowMs * 0.004);
+    spotHalo.setAttribute("cx", spotCur.bx.toFixed(1));
+    spotHalo.setAttribute("cy", spotCur.by.toFixed(1));
+    spotHalo.setAttribute("rx", (spotCur.brx * haloPulse).toFixed(1));
+    spotHalo.setAttribute("ry", (spotCur.bry * haloPulse).toFixed(1));
+    spotHalo.setAttribute("opacity", (0.58 + 0.3 * Math.sin(nowMs * 0.004)).toFixed(2));
+
+    // 6. Dynamic Story FX & Synchronized Subtitle
+    updateFX(panel, t, nowMs);
+    updateSubtitle(panel, t);
+
+    requestAnimationFrame(tick);
+  }
+
+  function startPlayback() {
+    state.started = true;
+    splash.classList.add("gone");
+    endingBanner.classList.remove("show");
+    audio.playbackRate = SPEEDS[speedIdx].rate;
+    audio.play().catch(() => {});
+    updatePlayBtn();
+  }
+
+  function togglePlay() {
+    if (!state.started) { startPlayback(); return; }
+    if (audio.ended) {
+      audio.currentTime = 0;
+      endingBanner.classList.remove("show");
+      audio.play().catch(() => {});
+    } else if (audio.paused) {
+      endingBanner.classList.remove("show");
+      audio.play().catch(() => {});
+    } else {
+      audio.pause();
+    }
+    updatePlayBtn();
+  }
+
+  function updatePlayBtn() {
+    btnPlay.textContent = audio.paused ? "▶ 播放" : "⏸ 暫停";
+  }
+
+  function jumpToPanel(idx, autoPlay = true) {
+    const clamped = Math.max(0, Math.min(PANELS.length - 1, idx));
+    state.started = true;
+    splash.classList.add("gone");
+    endingBanner.classList.remove("show");
+    audio.currentTime = PANELS[clamped].segStart + 0.02;
+    if (autoPlay) {
+      audio.playbackRate = SPEEDS[speedIdx].rate;
+      audio.play().catch(() => {});
+    }
+    updatePlayBtn();
+  }
+
+  function jumpToPage(pageNum, autoPlay = true) {
+    const clamped = Math.max(1, Math.min(PAGES.length, pageNum));
+    const firstIdx = PANELS.findIndex(p => p.page === clamped);
+    if (firstIdx >= 0) jumpToPanel(firstIdx, autoPlay);
+  }
+
+  function toggleOverview(force) {
+    state.overview = (typeof force === "boolean") ? force : !state.overview;
+    theater.classList.toggle("overview-mode", state.overview);
+    btnOverview.classList.toggle("active", state.overview);
+    btnOverview.textContent = state.overview ? "🔍 回到聚焦" : "🗺 全頁總覽";
+  }
+
+  splash.addEventListener("click", startPlayback);
+  btnStart.addEventListener("click", (e) => { e.stopPropagation(); startPlayback(); });
+  btnPlay.addEventListener("click", togglePlay);
+  btnPrev.addEventListener("click", () => jumpToPanel(Math.max(0, state.activePanelIdx - 1), !audio.paused));
+  btnNext.addEventListener("click", () => jumpToPanel(Math.min(PANELS.length - 1, state.activePanelIdx + 1), !audio.paused));
+  btnOverview.addEventListener("click", () => toggleOverview());
+  btnReplay.addEventListener("click", () => jumpToPanel(0, true));
+
+  btnSpeed.addEventListener("click", () => {
+    speedIdx = (speedIdx + 1) % SPEEDS.length;
+    audio.playbackRate = SPEEDS[speedIdx].rate;
+    btnSpeed.textContent = SPEEDS[speedIdx].label;
+  });
+
+  function bindToggle(btnId, key) {
+    const b = el(btnId);
+    b.addEventListener("click", () => {
+      state[key] = !state[key];
+      b.classList.toggle("on", state[key]);
+      if (key === "fx") fxSvg.style.opacity = state.fx ? "1" : "0";
+      if (key === "hl") penSvg.style.opacity = state.hl ? "1" : "0";
+    });
+  }
+  bindToggle("togHL", "hl");
+  bindToggle("togSpot", "spot");
+  bindToggle("togCam", "cam");
+  bindToggle("togFX", "fx");
+  bindToggle("togSub", "sub");
+
+  btnFS.addEventListener("click", () => {
+    if (!document.fullscreenElement) theater.requestFullscreen?.();
+    else document.exitFullscreen?.();
+  });
+
+  scrubber.addEventListener("input", () => {
+    state.seeking = true;
+    audio.currentTime = (scrubber.value / 2000) * DURATION;
+    endingBanner.classList.remove("show");
+  });
+  scrubber.addEventListener("change", () => { state.seeking = false; });
+
+  audio.addEventListener("play", updatePlayBtn);
+  audio.addEventListener("pause", updatePlayBtn);
+  audio.addEventListener("ended", () => {
+    updatePlayBtn();
+    endingBanner.classList.add("show");
+  });
+
+  let idleTimer = null;
+  function wakeControls() {
+    theater.classList.remove("idle");
+    clearTimeout(idleTimer);
+    if (!audio.paused && state.started) {
+      idleTimer = setTimeout(() => {
+        if (!audio.paused) theater.classList.add("idle");
+      }, 4200);
+    }
+  }
+  theater.addEventListener("mousemove", wakeControls);
+  theater.addEventListener("touchstart", wakeControls, { passive: true });
+  theater.addEventListener("click", wakeControls);
+
+  window.addEventListener("keydown", (e) => {
+    if (e.code === "Space") { e.preventDefault(); togglePlay(); wakeControls(); }
+    else if (e.key === "ArrowLeft") { e.preventDefault(); btnPrev.click(); wakeControls(); }
+    else if (e.key === "ArrowRight") { e.preventDefault(); btnNext.click(); wakeControls(); }
+    else if (e.key >= "1" && e.key <= String(Math.min(9, PAGES.length))) { jumpToPage(Number(e.key), true); wakeControls(); }
+    else if (e.key === "o" || e.key === "O") { toggleOverview(); wakeControls(); }
+    else if (e.key === "f" || e.key === "F") { btnFS.click(); }
+  });
+
+  buildUI();
+  requestAnimationFrame(tick);
+})();
+</script>
+</body>
+</html>
